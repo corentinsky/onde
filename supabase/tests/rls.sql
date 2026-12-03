@@ -250,3 +250,23 @@ reset role;
 select pg_temp.as_user('f0000000-0000-4000-8000-000000000004');
 select pg_temp.check((select count(*) from public.playlist_rotations) = 0, 'une autre enseigne ne voit pas les rotations Aubert');
 reset role;
+
+-- Création d’une enseigne depuis la régie (page Enseignes) : règles par défaut, ambiance et liste de départ.
+select pg_temp.as_user('f0000000-0000-4000-8000-000000000001');
+insert into public.organizations (id, name, slug) values ('a0000000-0000-4000-8000-000000000009', 'Nouvelle enseigne', 'nouvelle-enseigne');
+insert into public.ambiences (id, org_id, name) values ('a9000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000009', 'Principale');
+insert into public.playlists (org_id, ambience_id, name) values ('a0000000-0000-4000-8000-000000000009', 'a9000000-0000-4000-8000-000000000001', 'Rotation principale');
+select pg_temp.check((select count(*) from public.broadcast_rules where org_id = 'a0000000-0000-4000-8000-000000000009') = 1, 'une enseigne créée par la régie a ses règles de diffusion');
+select pg_temp.check((select count(*) from public.playlists where org_id = 'a0000000-0000-4000-8000-000000000009') = 1, 'la régie prépare l’ambiance et la liste de départ');
+reset role;
+
+select pg_temp.as_user('f0000000-0000-4000-8000-000000000002');
+select pg_temp.check((select count(*) from public.organizations where id = 'a0000000-0000-4000-8000-000000000009') = 0, 'le siège ne voit pas la nouvelle enseigne');
+do $$ begin
+  begin
+    insert into public.organizations (name, slug) values ('Pirate', 'pirate');
+    raise exception 'ÉCHEC : le siège a pu créer une enseigne';
+  exception when insufficient_privilege then raise notice 'ok : seule la régie crée une enseigne';
+  end;
+end $$;
+reset role;

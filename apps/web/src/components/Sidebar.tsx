@@ -36,7 +36,8 @@ const groups: { title: string; items: { href: string; label: string; badge?: boo
     items: [
       { href: '/regie/messages', label: 'Messages boutiques', badge: true },
       { href: '/regie/supervision', label: 'Supervision' },
-      { href: '/regie/equipe', label: 'Équipe' }
+      { href: '/regie/equipe', label: 'Équipe' },
+      { href: '/regie/enseignes', label: 'Enseignes' }
     ]
   }
 ];
@@ -84,7 +85,17 @@ export function Sidebar({ orgs, orgId, pending, userName, role }: Props) {
               Changer
             </button>
           </noscript>
+          {role.startsWith('Régie') && (
+            <Link className="small" href="/regie/enseignes#nouvelle">
+              + Nouvelle enseigne
+            </Link>
+          )}
         </form>
+      )}
+      {orgs.length === 0 && role.startsWith('Régie') && (
+        <Link className="btn btn-primary btn-small" href="/regie/enseignes#nouvelle">
+          Créer une enseigne
+        </Link>
       )}
 
       {groups.map((g) => (
