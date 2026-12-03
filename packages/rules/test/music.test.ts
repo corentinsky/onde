@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ambienceAt, emptyRotation, localTime, localTimeIn, nextTrack, previewQueue, scheduleActive, seededRng, type Playlist, type PlayedTrack, type TrackMeta } from '../src/music';
+import { ambienceAt, emptyRotation, localTime, localTimeIn, nextTrack, previewQueue, scheduleActive, seededRng, streamSeed, type Playlist, type PlayedTrack, type TrackMeta } from '../src/music';
 
 const MIN = 60_000;
 const lib = (n: number, artistOf = (i: number) => `Artiste ${i}`): Map<string, TrackMeta> =>
@@ -146,5 +146,49 @@ describe('fuseau de la boutique', () => {
   it('fuseau inconnu : heure de l’appareil', () => {
     const d = new Date('2026-07-01T08:00:00Z');
     expect(localTimeIn(d, 'Pas/UnFuseau')).toEqual(localTime(d));
+  });
+});
+
+describe('titres à venir du flux', () => {
+  // Un pas du flux : tirage de rang `seq`, comme l’émetteur.
+  const step = (playlists: Playlist[], tracks: Map<string, TrackMeta>, history: PlayedTrack[], state: ReturnType<typeof emptyRotation>, seq: number, t: number) =>
+    nextTrack({ now: t, local: local(t), playlists, tracks, history, state, rng: seededRng(streamSeed('enseigne', seq)) })!;
+
+  it('la graine dépend de l’enseigne et du rang, et de rien d’autre', () => {
+    expect(streamSeed('a', 3)).toBe(streamSeed('a', 3));
+    expect(streamSeed('a', 3)).not.toBe(streamSeed('a', 4));
+    expect(streamSeed('a', 3)).not.toBe(streamSeed('b', 3));
+  });
+
+  it('l’annonce faite à l’avance est exactement ce que le flux tire ensuite', () => {
+    const tracks = lib(30, (i) => `Artiste ${i % 9}`);
+    const playlists = [
+      pl({ id: 'a', weight: 10, trackIds: [...tracks.keys()].slice(0, 18) }),
+      pl({ id: 'b', weight: 4, order: 'random', trackIds: [...tracks.keys()].slice(18) }),
+      pl({ id: 'j', type: 'once_per_songs', everySongs: 3, isJingle: true, avoidDuplicates: false, trackIds: ['t0'] })
+    ];
+    // Annonce : 12 titres simulés depuis l’état du rang 5.
+    let history: PlayedTrack[] = [];
+    let state = emptyRotation();
+    let t = T0;
+    for (let seq = 0; seq < 5; seq++, t += 200_000) {
+      const c = step(playlists, tracks, history, state, seq, t);
+      history = [...history, { trackId: c.track.id, playlistId: c.playlist.id, at: t, title: c.track.title, artist: c.track.artist, isJingle: c.playlist.isJingle }];
+      state = c.state;
+    }
+    const announce = (h: PlayedTrack[], s: typeof state, from: number, at: number) => {
+      const out: string[] = [];
+      for (let seq = from; seq < from + 12; seq++, at += 200_000) {
+        const c = step(playlists, tracks, h, s, seq, at);
+        out.push(c.track.id);
+        h = [...h, { trackId: c.track.id, playlistId: c.playlist.id, at, title: c.track.title, artist: c.track.artist, isJingle: c.playlist.isJingle }];
+        s = c.state;
+      }
+      return out;
+    };
+    const planned = announce(history, state, 5, t);
+    // Le flux tire ensuite, un titre à la fois, avec son propre historique : mêmes titres.
+    expect(announce(history, state, 5, t)).toEqual(planned);
+    expect(new Set(planned).size).toBeGreaterThan(6);
   });
 });

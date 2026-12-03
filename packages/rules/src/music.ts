@@ -319,6 +319,20 @@ export function seededRng(seed: number): () => number {
   };
 }
 
+/**
+ * Graine du tirage de rang `seq` d’un flux (`key` = l’enseigne). Le flux tire chaque titre avec
+ * `seededRng(streamSeed(enseigne, rang))` : rejouer les mêmes rangs depuis le même état redonne les
+ * mêmes titres, ce qui permet à la régie d’annoncer ce que l’émetteur va diffuser.
+ */
+export function streamSeed(key: string, seq: number): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h ^ Math.imul(seq + 1, 0x9e3779b1)) >>> 0;
+}
+
 /** Simule N titres à la suite (aperçu « les prochains titres » dans la régie). */
 export function previewQueue(input: Omit<NextInput, 'now' | 'local'> & { start: Date; count: number; avgTrackSec?: number }): { at: number; choice: NextChoice }[] {
   const out: { at: number; choice: NextChoice }[] = [];

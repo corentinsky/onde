@@ -1,15 +1,17 @@
 import Link from 'next/link';
 import { getSession, listIncidents, listSpots, listStoreStatus } from '@/lib/data';
 import { ago, incidentLabel, spotState, plural } from '@/lib/format';
-import { EMITTER_ONLINE_MS, playableAddress } from '@/lib/stream';
+import { EMITTER_ONLINE_MS, playableAddress, upcomingForStream, type UpcomingTrack } from '@/lib/stream';
 import { isConfigured, supabaseService } from '@/lib/supabase/server';
 import { LogoForm } from './LogoForm';
 
 export const metadata = { title: 'Vue d’ensemble' };
 
-/** Flux de l’enseigne : émetteur en service, titre en cours. */
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+
+/** Flux de l’enseigne : émetteur en service, titre en cours et titres à venir. */
 async function antenne(orgId: string) {
-  if (!isConfigured || !process.env.SUPABASE_SERVICE_ROLE_KEY) return { live: false, installed: false, current: null, next: null };
+  if (!isConfigured || !process.env.SUPABASE_SERVICE_ROLE_KEY) return { live: false, installed: false, current: null, next: null, upcoming: [] as UpcomingTrack[] };
   const sb = supabaseService();
   const [{ data: emitters }, { data: stream }, { data: plays }] = await Promise.all([
     sb.from('emitters').select('last_seen_at, public_url'),
@@ -20,11 +22,14 @@ async function antenne(orgId: string) {
   const live =
     (emitters ?? []).some((e) => e.last_seen_at && Date.now() - Date.parse(e.last_seen_at) < EMITTER_ONLINE_MS && e.public_url && playableAddress(e.public_url)) &&
     stream?.enabled !== false;
+  // Titres à venir : ceux que l’émetteur va tirer, à l’identique (tant que les listes ne changent pas).
+  const upcoming = live ? await upcomingForStream(sb, orgId, 10).catch(() => [] as UpcomingTrack[]) : [];
   return {
     live,
     installed: (emitters ?? []).length > 0,
     current: (plays ?? []).find((p) => p.started_at) ?? null,
-    next: (plays ?? []).find((p) => !p.started_at) ?? null
+    next: (plays ?? []).find((p) => !p.started_at) ?? null,
+    upcoming
   };
 }
 
@@ -74,7 +79,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
                 <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 6 }}>{air.current.title}</div>
                 <div className="small muted" style={{ marginTop: 4 }}>
                   {air.current.artist}
-                  {air.next ? ` · ensuite : ${air.next.title}` : ''}
+                  {air.next && !air.upcoming.length ? ` · ensuite : ${air.next.title}` : ''}
                 </div>
               </>
             ) : (
@@ -85,6 +90,26 @@ export default async function Overview({ searchParams }: { searchParams: Promise
           </div>
           <Link className="btn btn-secondary btn-small" href="/regie/emetteur">{air.installed ? 'Émetteur' : 'Installer l’émetteur'}</Link>
         </div>
+        {air.live && air.upcoming.some((u) => u.status !== 'playing') && (
+          <div className="upcoming">
+            <div className="small muted">À suivre</div>
+            <ol>
+              {air.upcoming.map((u, i, all) =>
+                u.status === 'playing' ? null : (
+                  <li key={i} className={u.isJingle ? 'is-jingle' : undefined}>
+                    <span className="upcoming-time">{hhmm(u.at)}</span>
+                    <span className="upcoming-title">
+                      {u.isJingle ? `Jingle · ${u.title}` : u.title}
+                      {!u.isJingle && <span className="muted"> · {u.artist}</span>}
+                    </span>
+                    {i > 0 && u.ambience && u.ambience !== all[i - 1].ambience && <span className="tag">{u.ambience}</span>}
+                  </li>
+                )
+              )}
+            </ol>
+            <div className="small muted">Heures estimées. Si vous modifiez les listes ou la journée type, la suite est recalculée.</div>
+          </div>
+        )}
       </section>
 
       <div className="row">
