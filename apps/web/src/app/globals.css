@@ -182,5 +182,8 @@ h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
 .upcoming li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .upcoming .upcoming-time { flex: none; width: 44px; color: #a1a1a6; font-variant-numeric: tabular-nums; }
 .upcoming .upcoming-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.upcoming .is-jingle .upcoming-title { color: #a1a1a6; }
+.upcoming .pill { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 980px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; background: rgba(255, 255, 255, 0.16); color: #f5f5f7; vertical-align: 1px; }
+.upcoming .pill-spot { background: var(--accent); color: #fff; }
+.upcoming .is-jingle .upcoming-title { color: #d2d2d7; }
+.upcoming .is-spot .upcoming-title { white-space: normal; }
 .upcoming .tag { flex: none; background: rgba(255, 255, 255, 0.12); color: #f5f5f7; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RULES, type SpotRequest } from '../src/index';
-import { buildRequests, decide, toRules, type ScheduleSpot } from '../src/player';
+import { breaksOnTimeline, buildRequests, decide, toRules, type ScheduleSpot } from '../src/player';
 
 const MIN = 60_000;
 const DAY = Date.UTC(2026, 11, 3, -1); // minuit à Paris
@@ -81,5 +81,51 @@ describe('decide', () => {
     const d = decide({ ...base, now: at(10, 57), trackRemainingSec: null });
     expect(d.play).toEqual([]);
     expect(d.next?.at).toBe(at(11));
+  });
+});
+
+describe('spots sur la suite du flux', () => {
+  const T = Date.parse('2026-12-03T11:00:00Z');
+  const req = (id: string, minutesFromT: number, p: Partial<SpotRequest> = {}): SpotRequest => ({
+    id,
+    spotId: id,
+    title: `Spot ${id}`,
+    origin: 'national',
+    durationSec: 20,
+    requestedAt: T + minutesFromT * 60_000,
+    mode: 'next_break',
+    ...p
+  });
+  // Titre en cours jusqu’à T+2 min, puis des titres de 4 min.
+  const ends = [2, 6, 10, 14, 18].map((m) => T + m * 60_000);
+
+  it('place chaque spot après le titre qui suit son heure demandée', () => {
+    const b = breaksOnTimeline({ now: T, ends, requests: [req('a', 1), req('b', 7)], rules: DEFAULT_RULES });
+    expect(b.map((x) => [x.after, x.items.map((i) => i.request.spotId)])).toEqual([
+      [0, ['a']],
+      [2, ['b']]
+    ]);
+  });
+
+  it('tient compte du retard pris par les écrans précédents', () => {
+    const b = breaksOnTimeline({ now: T, ends, requests: [req('a', 0, { durationSec: 60 }), req('b', 9.5)], rules: DEFAULT_RULES });
+    expect(b.map((x) => x.after)).toEqual([0, 2]);
+    expect(b[1].at).toBe(ends[2] + 60_000);
+  });
+
+  it('un spot synchronisé reste à son heure, entre les titres où elle tombe', () => {
+    const b = breaksOnTimeline({ now: T, ends, requests: [req('s', 7, { mode: 'sync' }), req('n', 1, { mode: 'sync' })], rules: DEFAULT_RULES });
+    expect(b.map((x) => [x.kind, x.after])).toEqual([
+      ['sync', -1],
+      ['sync', 1]
+    ]);
+  });
+
+  it('respecte le plafond par écran : le surplus passe à l’écran suivant', () => {
+    const b = breaksOnTimeline({ now: T, ends, requests: ['a', 'b', 'c', 'd'].map((id) => req(id, 1)), rules: { ...DEFAULT_RULES, maxPerBreak: 3 } });
+    expect(b.map((x) => [x.after, x.items.length])).toEqual([
+      [0, 3],
+      [1, 1]
+    ]);
   });
 });

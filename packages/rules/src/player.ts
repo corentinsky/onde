@@ -126,3 +126,47 @@ export function decide(input: DecideInput): Decision {
     next
   };
 }
+
+export interface TimelineBreak {
+  /**
+   * Après quel titre l’écran passe : index dans `ends` (0 = le titre en cours).
+   * −1 : avant la fin du titre en cours (urgence, ou spot synchronisé à une heure qui tombe pendant le titre).
+   */
+  after: number;
+  at: number;
+  kind: Break['kind'];
+  items: ScheduledSpot[];
+}
+
+/**
+ * Écrans de spots d’une boutique placés sur la suite du flux, avec les règles du lecteur (planBreaks) :
+ * `ends[i]` = fin prévue du i-ème titre, le premier étant le titre en cours.
+ * Sert à la régie pour annoncer les spots entre les titres à venir.
+ */
+export function breaksOnTimeline(input: { now: number; ends: number[]; requests: SpotRequest[]; rules: Rules; history?: PlayedSpot[] }): TimelineBreak[] {
+  const { ends } = input;
+  if (!ends.length) return [];
+  const plan = planBreaks({
+    now: input.now,
+    currentTrackEndsAt: ends[0],
+    upcomingTrackSec: ends.slice(1).map((e, i) => (e - ends[i]) / 1000),
+    requests: input.requests,
+    rules: input.rules,
+    history: input.history
+  });
+  // Un écran entre deux titres retarde la suite de sa durée : on la retire pour retrouver le titre.
+  let shift = 0;
+  const out: TimelineBreak[] = [];
+  for (const b of plan.breaks) {
+    let after: number;
+    if (b.kind === 'between_tracks') {
+      const base = b.at - shift;
+      after = ends.reduce((best, e, i) => (Math.abs(e - base) < Math.abs(ends[best] - base) ? i : best), 0);
+      shift += b.items.reduce((a, it) => a + it.request.durationSec * 1000, 0);
+    } else if (b.kind === 'sync') {
+      after = ends.filter((e) => e <= b.at).length - 1;
+    } else after = -1;
+    out.push({ after, at: b.at, kind: b.kind, items: b.items });
+  }
+  return out;
+}

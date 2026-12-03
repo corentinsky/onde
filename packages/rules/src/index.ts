@@ -187,7 +187,8 @@ export function planBreaks(input: PlanInput): Plan {
         remaining.push(r);
         continue;
       }
-      if (at - lastPlayOf(r.spotId) < rules.minGapSameSpotMin * MIN) {
+      // Deux passages en retard du même spot ne s’enchaînent pas dans le même écran.
+      if (at - lastPlayOf(r.spotId) < rules.minGapSameSpotMin * MIN || items.some((i) => i.request.spotId === r.spotId)) {
         remaining.push(r);
         continue;
       }

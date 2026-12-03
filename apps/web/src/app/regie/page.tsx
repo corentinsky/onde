@@ -1,17 +1,35 @@
 import Link from 'next/link';
+import { Fragment } from 'react';
 import { getSession, listIncidents, listSpots, listStoreStatus } from '@/lib/data';
 import { ago, incidentLabel, spotState, plural } from '@/lib/format';
 import { EMITTER_ONLINE_MS, playableAddress, upcomingForStream, type UpcomingTrack } from '@/lib/stream';
+import { upcomingSpots, type UpcomingSpot } from '@/lib/upcoming';
 import { isConfigured, supabaseService } from '@/lib/supabase/server';
 import { LogoForm } from './LogoForm';
 
 export const metadata = { title: 'Vue d’ensemble' };
 
+const ORIGIN: Record<string, string> = { national: 'national', regional: 'régional', store: 'boutique' };
+const where = (s: UpcomingSpot) => (s.allStores ? 'toutes les boutiques' : s.stores.length > 3 ? `${s.stores.slice(0, 3).join(', ')} et ${s.stores.length - 3} autres` : s.stores.join(', '));
+
+function SpotRow({ s }: { s: UpcomingSpot }) {
+  return (
+    <li className="is-spot">
+      <span className="upcoming-time">{hhmm(s.at)}</span>
+      <span className="upcoming-title">
+        <span className="pill pill-spot">Spot</span>
+        {s.title}
+        <span className="muted"> · {ORIGIN[s.origin] ?? s.origin} · {Math.round(s.durationSec)} s · {s.kind === 'sync' ? 'à l’heure exacte, ' : ''}{where(s)}</span>
+      </span>
+    </li>
+  );
+}
+
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
 
 /** Flux de l’enseigne : émetteur en service, titre en cours et titres à venir. */
 async function antenne(orgId: string) {
-  if (!isConfigured || !process.env.SUPABASE_SERVICE_ROLE_KEY) return { live: false, installed: false, current: null, next: null, upcoming: [] as UpcomingTrack[] };
+  if (!isConfigured || !process.env.SUPABASE_SERVICE_ROLE_KEY) return { live: false, installed: false, current: null, next: null, upcoming: [] as UpcomingTrack[], spots: [] as UpcomingSpot[] };
   const sb = supabaseService();
   const [{ data: emitters }, { data: stream }, { data: plays }] = await Promise.all([
     sb.from('emitters').select('last_seen_at, public_url'),
@@ -24,12 +42,15 @@ async function antenne(orgId: string) {
     stream?.enabled !== false;
   // Titres à venir : ceux que l’émetteur va tirer, à l’identique (tant que les listes ne changent pas).
   const upcoming = live ? await upcomingForStream(sb, orgId, 10).catch(() => [] as UpcomingTrack[]) : [];
+  // Spots que les lecteurs placeront entre ces titres, boutique par boutique.
+  const spots = upcoming.length ? await upcomingSpots(sb, orgId, upcoming).catch(() => [] as UpcomingSpot[]) : [];
   return {
     live,
     installed: (emitters ?? []).length > 0,
     current: (plays ?? []).find((p) => p.started_at) ?? null,
     next: (plays ?? []).find((p) => !p.started_at) ?? null,
-    upcoming
+    upcoming,
+    spots
   };
 }
 
@@ -94,20 +115,25 @@ export default async function Overview({ searchParams }: { searchParams: Promise
           <div className="upcoming">
             <div className="small muted">À suivre</div>
             <ol>
-              {air.upcoming.map((u, i, all) =>
-                u.status === 'playing' ? null : (
-                  <li key={i} className={u.isJingle ? 'is-jingle' : undefined}>
-                    <span className="upcoming-time">{hhmm(u.at)}</span>
-                    <span className="upcoming-title">
-                      {u.isJingle ? `Jingle · ${u.title}` : u.title}
-                      {!u.isJingle && <span className="muted"> · {u.artist}</span>}
-                    </span>
-                    {i > 0 && u.ambience && u.ambience !== all[i - 1].ambience && <span className="tag">{u.ambience}</span>}
-                  </li>
-                )
-              )}
+              {air.spots.filter((sp) => sp.after === -1).map((sp) => <SpotRow key={`${sp.kind}${sp.spotId}`} s={sp} />)}
+              {air.upcoming.map((u, i, all) => (
+                <Fragment key={i}>
+                  {u.status !== 'playing' && (
+                    <li className={u.isJingle ? 'is-jingle' : undefined}>
+                      <span className="upcoming-time">{hhmm(u.at)}</span>
+                      <span className="upcoming-title">
+                        {u.isJingle && <span className="pill">Jingle</span>}
+                        {u.title}
+                        {!u.isJingle && <span className="muted"> · {u.artist}</span>}
+                      </span>
+                      {i > 0 && u.ambience && u.ambience !== all[i - 1].ambience && <span className="tag">{u.ambience}</span>}
+                    </li>
+                  )}
+                  {air.spots.filter((sp) => sp.after === i).map((sp) => <SpotRow key={`${i}${sp.kind}${sp.spotId}`} s={sp} />)}
+                </Fragment>
+              ))}
             </ol>
-            <div className="small muted">Heures estimées. Si vous modifiez les listes ou la journée type, la suite est recalculée.</div>
+            <div className="small muted">Heures estimées, sur le flux. Les spots passent entre deux titres dans chaque boutique, qui reprend ensuite la musique là où elle l’avait laissée. Si vous modifiez les listes, la journée type ou les spots, la suite est recalculée.</div>
           </div>
         )}
       </section>

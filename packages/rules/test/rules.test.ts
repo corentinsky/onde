@@ -144,3 +144,12 @@ describe('expandDay', () => {
     expect(r.map((x) => x.requestedAt)).toEqual([600 * MIN]);
   });
 });
+
+describe('même spot en retard', () => {
+  it('ne passe pas deux fois le même spot dans un écran', () => {
+    const T = 1_800_000_000_000;
+    const mk = (id: string, min: number): SpotRequest => ({ id, spotId: 'promo', title: 'Promo', origin: 'national', durationSec: 20, requestedAt: T + min * 60_000, mode: 'next_break' });
+    const plan = planBreaks({ now: T + 16 * 60_000, currentTrackEndsAt: T + 17 * 60_000, upcomingTrackSec: [240, 240], requests: [mk('a', 0), mk('b', 15)], rules: DEFAULT_RULES });
+    expect(plan.breaks[0].items.map((i) => i.request.id)).toEqual(['a']);
+  });
+});
