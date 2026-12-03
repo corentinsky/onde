@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { addTracksToList } from '../musique-actions';
+import { addTracksToList, setTracksKind } from '../musique-actions';
 
 const BOXES = 'input[form="selection"][name="track_id"]';
 
@@ -9,7 +9,9 @@ const BOXES = 'input[form="selection"][name="track_id"]';
  * Barre de sélection de la bibliothèque : les cases des titres (attribut form="selection") sont envoyées
  * avec la liste choisie. « Tous les résultats » couvre aussi les pages suivantes de la recherche.
  */
-export function SelectionBar({ lists, shown, total, q, filtre }: { lists: { id: string; label: string }[]; shown: number; total: number; q: string; filtre: string }) {
+const KIND_OF_LIST = { music: '', jingle: ' · liste de jingles', voice: ' · liste de voix' } as const;
+
+export function SelectionBar({ lists, shown, total, q, filtre }: { lists: { id: string; label: string; kind: 'music' | 'jingle' | 'voice' }[]; shown: number; total: number; q: string; filtre: string }) {
   const [count, setCount] = useState(0);
   const [all, setAll] = useState(false);
 
@@ -48,9 +50,20 @@ export function SelectionBar({ lists, shown, total, q, filtre }: { lists: { id: 
       <span className="small muted">{selected ? `${selected} titre${selected > 1 ? 's' : ''} sélectionné${selected > 1 ? 's' : ''}` : 'Cochez des titres'}</span>
       <select className="select" name="playlist_id" required defaultValue="" style={{ width: 'auto', minWidth: 220 }} aria-label="Liste de destination">
         <option value="" disabled>Choisir une liste…</option>
-        {lists.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        {lists.map((l) => <option key={l.id} value={l.id}>{l.label}{KIND_OF_LIST[l.kind]}</option>)}
       </select>
       <button className="btn btn-primary btn-small" type="submit" disabled={!selected || lists.length === 0}>Ajouter à la liste</button>
+      {/* Changer la nature des fichiers cochés (page affichée seulement). */}
+      <span className="small muted" style={{ marginLeft: 8 }}>ou</span>
+      <select className="select" name="kind" defaultValue="" style={{ width: 'auto' }} aria-label="Nouvelle nature des fichiers cochés">
+        <option value="" disabled>Marquer comme…</option>
+        <option value="music">Musique</option>
+        <option value="jingle">Jingle</option>
+        <option value="voice">Voix a cappella</option>
+      </select>
+      <button className="btn btn-secondary btn-small" type="submit" formAction={setTracksKind} formNoValidate disabled={!count}>
+        Appliquer
+      </button>
     </form>
   );
 }

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { previewQueue, seededRng, type Playlist } from '@onde/rules';
 import { getSession } from '@/lib/data';
-import { DAYS, getTracksByIds, listAmbiences, listPlaylists, listRotations, listTracks, mmss, orderLabel, toMin, typeLabel, type PlaylistRow } from '@/lib/music';
+import { DAYS, getTracksByIds, listAmbiences, listKind, listPlaylists, listRotations, listTracks, mmss, orderLabel, toMin, typeLabel, type PlaylistRow } from '@/lib/music';
 import { addToPlaylist, deletePlaylist, removeFromPlaylist, rotateNow, savePlaylist } from '../../../musique-actions';
 
 const shortDate = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
@@ -26,14 +26,17 @@ const toEngine = (p: PlaylistRow): Playlist => ({
   trackIds: p.track_ids.filter((t) => !p.resting[t])
 });
 
-export default async function PlaylistPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; enregistre?: string; renouvele?: string }> }) {
+export default async function PlaylistPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; enregistre?: string; renouvele?: string; ignores?: string }> }) {
   const { id } = await params;
-  const { q = '', enregistre, renouvele } = await searchParams;
+  const { q = '', enregistre, renouvele, ignores } = await searchParams;
   const { org } = await getSession();
   if (!org) return null;
-  const [playlists, ambiences, library] = await Promise.all([listPlaylists(org.id), listAmbiences(org.id), listTracks({ q, size: 200 })]);
+  const [playlists, ambiences] = await Promise.all([listPlaylists(org.id), listAmbiences(org.id)]);
   const p = playlists.find((x) => x.id === id);
   if (!p) notFound();
+  // Une liste ne propose que des fichiers de sa nature : jingles, voix ou musique.
+  const nature = listKind(p);
+  const library = await listTracks({ q, size: 200, kind: nature });
   const rotations = await listRotations(p.id);
   const last = rotations[0];
   const restingCount = Object.keys(p.resting).length;
@@ -220,7 +223,11 @@ export default async function PlaylistPage({ params, searchParams }: { params: P
 
       <section className="card">
         <div className="page-head" style={{ alignItems: 'center' }}>
-          <h2>Ajouter depuis la bibliothèque</h2>
+          <div>
+            <h2>Ajouter depuis la bibliothèque</h2>
+            <div className="small muted">{nature === 'music' ? 'Musique seulement : les jingles et les voix ont leurs propres listes.' : nature === 'jingle' ? 'Jingles seulement, comme le veut cette liste.' : 'Voix a cappella seulement, comme le veut cette liste.'}</div>
+            {Number(ignores) > 0 && <div className="small" role="status" style={{ color: 'var(--warn-text)' }}>{ignores} fichier{Number(ignores) > 1 ? 's' : ''} écarté{Number(ignores) > 1 ? 's' : ''} : pas de la même nature que la liste.</div>}
+          </div>
           <form>
             <input className="input" name="q" defaultValue={q} placeholder="Rechercher" style={{ width: 240 }} aria-label="Rechercher dans la bibliothèque" />
           </form>
@@ -228,7 +235,11 @@ export default async function PlaylistPage({ params, searchParams }: { params: P
         <form action={addToPlaylist}>
           <input type="hidden" name="playlist_id" value={p.id} />
           <div className="list" style={{ maxHeight: 420, overflowY: 'auto' }}>
-            {candidates.length === 0 && <div className="empty">Rien à ajouter{q ? ' pour cette recherche' : ''}.</div>}
+            {candidates.length === 0 && (
+              <div className="empty">
+                Rien à ajouter{q ? ' pour cette recherche' : ''}.{nature !== 'music' && ' Importez vos fichiers dans la bibliothèque en choisissant « ' + (nature === 'jingle' ? 'Jingles' : 'Voix a cappella') + ' ».'}
+              </div>
+            )}
             {library.total > library.rows.length && <div className="small muted" style={{ padding: '8px 0' }}>{library.rows.length} premiers titres sur {library.total} : affinez la recherche.</div>}
             {candidates.map((t) => (
               <label key={t.id} className="list-item" style={{ padding: '9px 0', cursor: 'pointer', justifyContent: 'flex-start', gap: 12 }}>

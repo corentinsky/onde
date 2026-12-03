@@ -16,6 +16,7 @@ interface Item {
   status: 'waiting' | 'reading' | 'analysing' | 'compressing' | 'uploading' | 'done' | 'error';
   message?: string;
   result?: { title: string; artist: string; a: Analysis };
+  kind?: 'music' | 'jingle' | 'voice';
 }
 
 const label: Record<Item['status'], string> = {
@@ -65,7 +66,26 @@ async function droppedAudio(dt: DataTransfer): Promise<File[]> {
   return audioOnly(out);
 }
 
-export function Uploader({ playlists }: { playlists: { id: string; label: string }[] }) {
+type Kind = 'music' | 'jingle' | 'voice';
+const KINDS: { kind: Kind; label: string; title: string; hint: string; none: string }[] = [
+  { kind: 'music', label: 'Musique', title: 'Déposez vos morceaux ou un dossier', hint: 'Les titres de la programmation musicale.', none: '' },
+  {
+    kind: 'jingle',
+    label: 'Jingles',
+    title: 'Déposez vos jingles',
+    hint: 'Habillage de l’enseigne : ils vont dans une liste de jingles et passent entre deux titres, jamais dans la rotation musicale.',
+    none: 'Aucune liste de jingles dans cette enseigne : créez-en une dans Ambiances et listes (type « Une fois tous les X titres », case Jingle cochée).'
+  },
+  {
+    kind: 'voice',
+    label: 'Voix a cappella',
+    title: 'Déposez vos voix',
+    hint: 'Voix courtes posées sur l’intro d’un titre (signature chuchotée, nom de l’enseigne). Elles vont dans une liste « voix ».',
+    none: 'Aucune liste « voix posée sur l’intro » dans cette enseigne : créez-en une dans Ambiances et listes.'
+  }
+];
+
+export function Uploader({ playlists }: { playlists: { id: string; label: string; kind: Kind }[] }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -73,6 +93,15 @@ export function Uploader({ playlists }: { playlists: { id: string; label: string
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState('');
+  const [nature, setNature] = useState<Kind>('music');
+  const mode = KINDS.find((k) => k.kind === nature)!;
+  const lists = playlists.filter((p) => p.kind === nature);
+  const choose = (k: Kind) => {
+    setNature(k);
+    // Jingles et voix vont toujours dans une liste : la seule de l’enseigne est choisie d’office.
+    const own = playlists.filter((p) => p.kind === k);
+    setTarget(k !== 'music' && own.length === 1 ? own[0].id : '');
+  };
 
   const update = (i: number, patch: Partial<Item>) => setItems((list) => list.map((it, k) => (k === i ? { ...it, ...patch } : it)));
 
@@ -80,11 +109,12 @@ export function Uploader({ playlists }: { playlists: { id: string; label: string
     const audio = files.filter((f) => f.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|aac|ogg)$/i.test(f.name));
     if (!audio.length) return;
     const start = items.length;
-    setItems((list) => [...list, ...audio.map((f) => ({ name: f.name, status: 'waiting' as const }))]);
+    setItems((list) => [...list, ...audio.map((f) => ({ name: f.name, status: 'waiting' as const, kind: nature }))]);
     setBusy(true);
     const ctx = new AudioContext();
     // Les titres déposés s’ajoutent à la fin de la liste choisie, dans l’ordre du dépôt.
     const list = target;
+    const kind = nature;
     let pos = 1;
     if (list && browserConfigured) {
       const { data: last } = await browserClient().from('playlist_tracks').select('position').eq('playlist_id', list).order('position', { ascending: false }).limit(1).maybeSingle();
@@ -167,7 +197,8 @@ export function Uploader({ playlists }: { playlists: { id: string; label: string
             fade_out: a.fadeOut,
             waveform: a.waveform,
             warnings: a.warnings,
-            analysis_version: a.version
+            analysis_version: a.version,
+            kind
           })
           .select('id')
           .single();
@@ -201,21 +232,29 @@ export function Uploader({ playlists }: { playlists: { id: string; label: string
         onDrop={async (e) => { e.preventDefault(); setOver(false); process(await droppedAudio(e.dataTransfer)); }}
         style={{ border: `1.5px dashed ${over ? 'var(--accent)' : 'var(--line-strong)'}`, background: over ? '#eef5ff' : 'var(--surface-2)', borderRadius: 18, padding: '28px 24px', textAlign: 'center' }}
       >
-        <div style={{ fontSize: 18, fontWeight: 600 }}>Déposez vos morceaux ou un dossier</div>
+        <div className="segmented" role="group" aria-label="Ce que vous importez" style={{ marginBottom: 14 }}>
+          {KINDS.map((k) => (
+            <button key={k.kind} type="button" aria-pressed={nature === k.kind} disabled={busy} onClick={() => choose(k.kind)}>
+              {k.label}
+            </button>
+          ))}
+        </div>
+        <div style={{ fontSize: 18, fontWeight: 600 }}>{mode.title}</div>
         <p className="sub" style={{ margin: '6px auto 16px', maxWidth: 560 }}>
-          MP3, WAV, FLAC, M4A. Chaque titre est analysé dans votre navigateur : volume (EBU R128), crête, début et fin audibles, point de chevauchement.
-          Les fichiers lourds sont compressés en MP3 192 kb/s avant l’envoi.
+          {mode.hint} MP3, WAV, FLAC, M4A, analysés dans votre navigateur (volume EBU R128, crête, début et fin, chevauchement) ; les fichiers lourds
+          sont compressés en MP3 192 kb/s avant l’envoi.
         </p>
         <div className="actions" style={{ justifyContent: 'center', alignItems: 'center' }}>
           <button className="btn btn-primary" type="button" disabled={busy} onClick={() => input.current?.click()}>Choisir des fichiers</button>
           <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => folder.current?.click()}>Choisir un dossier</button>
-          {playlists.length > 0 && (
+          {lists.length > 0 && (
             <select className="select" style={{ width: 'auto' }} value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Ajouter à une liste">
               <option value="">Sans liste pour l’instant</option>
-              {playlists.map((p) => <option key={p.id} value={p.id}>Ajouter à : {p.label}</option>)}
+              {lists.map((p) => <option key={p.id} value={p.id}>Ajouter à : {p.label}</option>)}
             </select>
           )}
         </div>
+        {nature !== 'music' && lists.length === 0 && <p className="small" style={{ color: 'var(--warn-text)', margin: '12px auto 0', maxWidth: 560 }}>{mode.none}</p>}
         <input ref={input} type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg" multiple hidden onChange={(e) => { process(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
         {/* Dossier entier, sous-dossiers compris : seuls les fichiers audio sont gardés. */}
         <input
@@ -233,13 +272,14 @@ export function Uploader({ playlists }: { playlists: { id: string; label: string
       {items.length > 0 && (
         <div className="table-wrap">
           <table className="table" aria-live="polite">
-            <thead><tr><th>Fichier</th><th>État</th><th>Volume</th><th>Gain à −18</th><th>Début</th><th>Chevauchement</th><th>Fin</th></tr></thead>
+            <thead><tr><th>Fichier</th><th>Nature</th><th>État</th><th>Volume</th><th>Gain à −18</th><th>Début</th><th>Chevauchement</th><th>Fin</th></tr></thead>
             <tbody>
               {items.map((it, k) => {
                 const a = it.result?.a;
                 return (
                   <tr key={k}>
                     <td style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.result ? `${it.result.artist ? `${it.result.artist} – ` : ''}${it.result.title}` : it.name}</td>
+                    <td>{it.kind && it.kind !== 'music' ? <span className={`kind kind-${it.kind}`}>{it.kind === 'jingle' ? 'Jingle' : 'Voix'}</span> : <span className="small muted">Musique</span>}</td>
                     <td><span className="status" style={{ color: it.status === 'error' ? 'var(--danger)' : 'inherit' }}><span className="dot" style={{ background: it.status === 'done' ? 'var(--ok)' : it.status === 'error' ? 'var(--danger)' : 'var(--warn)' }} />{it.message ?? label[it.status]}</span></td>
                     <td>{a ? `${a.integratedLufs} LUFS` : '—'}</td>
                     <td>{a ? `${gainFor(a.integratedLufs, a.peakDbfs) > 0 ? '+' : ''}${gainFor(a.integratedLufs, a.peakDbfs)} dB` : '—'}</td>

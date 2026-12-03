@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { removeTrackFile } from '@/lib/library';
-import { listTracks } from '@/lib/music';
+import { KIND_FILTER, listKind, listTracks } from '@/lib/music';
+import { inChunks } from '@/lib/batch';
 import { rotatePlaylist } from '@/lib/rotation';
 import { isConfigured, supabaseServer } from '@/lib/supabase/server';
 
@@ -42,6 +43,7 @@ export async function updateTrack(form: FormData) {
       artist: str(form, 'artist'),
       album: str(form, 'album'),
       genre: str(form, 'genre'),
+      ...(['music', 'jingle', 'voice'].includes(str(form, 'kind')) ? { kind: str(form, 'kind') } : {}),
       isrc: str(form, 'isrc') || null,
       cue_in: Math.round(cueIn * 100) / 100,
       cue_out: Math.round(cueOut * 100) / 100,
@@ -161,11 +163,14 @@ export async function addToPlaylist(form: FormData) {
   const ids = form.getAll('track_id').map(String).filter(Boolean);
   if (!ids.length) done(`/regie/ambiances/listes/${playlistId}`);
   const sb = await db();
+  const { kept, skipped } = await matchingKind(sb, playlistId, ids);
   const { data: last } = await sb.from('playlist_tracks').select('position').eq('playlist_id', playlistId).order('position', { ascending: false }).limit(1).maybeSingle();
   let pos = (last?.position ?? 0) + 1;
-  const { error } = await sb.from('playlist_tracks').upsert(ids.map((track_id) => ({ playlist_id: playlistId, track_id, position: pos++ })), { onConflict: 'playlist_id,track_id', ignoreDuplicates: true });
-  if (error) throw error;
-  done(`/regie/ambiances/listes/${playlistId}`);
+  if (kept.length) {
+    const { error } = await sb.from('playlist_tracks').upsert(kept.map((track_id) => ({ playlist_id: playlistId, track_id, position: pos++ })), { onConflict: 'playlist_id,track_id', ignoreDuplicates: true });
+    if (error) throw error;
+  }
+  done(`/regie/ambiances/listes/${playlistId}${skipped ? `?ignores=${skipped}` : ''}`);
 }
 
 /** Bibliothèque : titres cochés (ou tous les résultats de la recherche) ajoutés à une liste. */
@@ -181,22 +186,23 @@ export async function addTracksToList(form: FormData) {
   if (form.get('all') === '1') {
     ids = [];
     for (let page = 0; ; page++) {
-      const { rows, total } = await listTracks({ q, warningsOnly: filtre === 'verifier', page, size: 1000 });
+      const { rows, total } = await listTracks({ q, warningsOnly: filtre === 'verifier', kind: KIND_FILTER[filtre], page, size: 1000 });
       ids.push(...rows.map((t) => t.id));
       if (ids.length >= total || rows.length === 0) break;
     }
   }
   if (!ids.length) back({});
   const { data: list } = await sb.from('playlists').select('name, ambiences(name)').eq('id', playlistId).single();
+  const { kept, skipped } = await matchingKind(sb, playlistId, ids);
   const { data: last } = await sb.from('playlist_tracks').select('position').eq('playlist_id', playlistId).order('position', { ascending: false }).limit(1).maybeSingle();
   let pos = (last?.position ?? 0) + 1;
-  for (let i = 0; i < ids.length; i += 500) {
-    const part = ids.slice(i, i + 500);
+  for (let i = 0; i < kept.length; i += 500) {
+    const part = kept.slice(i, i + 500);
     const { error } = await sb.from('playlist_tracks').upsert(part.map((track_id) => ({ playlist_id: playlistId, track_id, position: pos++ })), { onConflict: 'playlist_id,track_id', ignoreDuplicates: true });
     if (error) throw error;
   }
   const amb = (list?.ambiences as unknown as { name: string } | null)?.name;
-  back({ ajoutes: String(ids.length), liste: `${amb ? `${amb} · ` : ''}${list?.name ?? ''}` });
+  back({ ajoutes: String(kept.length), liste: `${amb ? `${amb} · ` : ''}${list?.name ?? ''}`, ...(skipped ? { ignores: String(skipped) } : {}) });
 }
 
 export async function removeFromPlaylist(form: FormData) {
@@ -230,4 +236,35 @@ export async function deleteDaypart(form: FormData) {
   const { error } = await sb.from('dayparts').delete().eq('id', str(form, 'id'));
   if (error) throw error;
   done('/regie/programmation');
+}
+
+/**
+ * Une liste ne reçoit que des fichiers de sa nature : jingles dans une liste de jingles, voix dans une liste
+ * « voix », musique ailleurs. Évite qu’un jingle passe comme un titre (ou l’inverse).
+ */
+async function matchingKind(sb: Awaited<ReturnType<typeof db>>, playlistId: string, ids: string[]): Promise<{ kept: string[]; skipped: number }> {
+  const { data: p } = await sb.from('playlists').select('is_jingle, is_overlay').eq('id', playlistId).single();
+  const want = listKind(p ?? {});
+  const rows = await inChunks([...new Set(ids)], (c) => sb.from('tracks').select('id, kind').in('id', c));
+  const ok = new Set(rows.filter((r) => (r.kind ?? 'music') === want).map((r) => r.id as string));
+  const kept = ids.filter((id) => ok.has(id));
+  return { kept, skipped: ids.length - kept.length };
+}
+
+/** Change la nature des titres cochés dans la bibliothèque (musique, jingle, voix). */
+export async function setTracksKind(form: FormData) {
+  const kind = str(form, 'kind');
+  const q = str(form, 'q');
+  const filtre = str(form, 'filtre');
+  const back = (extra: Record<string, string>) =>
+    done(`/regie/bibliotheque?${new URLSearchParams({ ...(q ? { q } : {}), ...(filtre ? { filtre } : {}), ...extra })}`);
+  if (!['music', 'jingle', 'voice'].includes(kind)) back({});
+  const ids = form.getAll('track_id').map(String).filter(Boolean);
+  if (!ids.length) back({});
+  const sb = await db();
+  for (let i = 0; i < ids.length; i += 500) {
+    const { error } = await sb.from('tracks').update({ kind }).in('id', ids.slice(i, i + 500));
+    if (error) throw error;
+  }
+  back({ nature: kind, modifies: String(ids.length) });
 }

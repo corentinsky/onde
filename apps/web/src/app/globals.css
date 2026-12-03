@@ -187,3 +187,10 @@ h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
 .upcoming .is-jingle .upcoming-title { color: #d2d2d7; }
 .upcoming .is-spot .upcoming-title { white-space: normal; }
 .upcoming .tag { flex: none; background: rgba(255, 255, 255, 0.12); color: #f5f5f7; }
+
+/* Bibliothèque : nature des fichiers (jingle, voix) */
+.kind { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 980px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; vertical-align: 1px; }
+.kind-jingle { background: #fff3d6; color: #8a5a00; }
+.kind-voice { background: #efe6ff; color: #5b2fb3; }
+.table tr.row-jingle td:first-child { box-shadow: inset 3px 0 0 #ffb300; }
+.table tr.row-voice td:first-child { box-shadow: inset 3px 0 0 #8e5cf0; }

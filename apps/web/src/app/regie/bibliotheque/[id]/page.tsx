@@ -62,6 +62,14 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
             <label className="field"><span>Titre</span><input className="input" name="title" defaultValue={t.title} /></label>
             <label className="field"><span>Artiste</span><input className="input" name="artist" defaultValue={t.artist} /></label>
             <label className="field"><span>Album</span><input className="input" name="album" defaultValue={t.album} /></label>
+            <label className="field">
+              <span>Nature</span>
+              <select className="select" name="kind" defaultValue={t.kind}>
+                <option value="music">Musique</option>
+                <option value="jingle">Jingle</option>
+                <option value="voice">Voix a cappella (posée sur une intro)</option>
+              </select>
+            </label>
             <label className="field"><span>Genre</span><input className="input" name="genre" defaultValue={t.genre} /></label>
             <label className="field"><span>ISRC (rapport de droits)</span><input className="input" name="isrc" defaultValue={t.isrc ?? ''} /></label>
           </div>

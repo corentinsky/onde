@@ -29,7 +29,16 @@ export interface Track {
   warnings: string[];
   enabled: boolean;
   created_at: string;
+  kind: TrackKind;
 }
+
+/** Nature d’un fichier : musique, jingle, ou voix posée sur l’intro d’un titre. */
+export type TrackKind = 'music' | 'jingle' | 'voice';
+export const KIND_LABEL: Record<TrackKind, string> = { music: 'Musique', jingle: 'Jingle', voice: 'Voix' };
+/** Nature attendue dans une liste : jingles dans une liste de jingles, voix dans une liste « voix », musique ailleurs. */
+export const listKind = (p: { is_jingle?: boolean | null; is_overlay?: boolean | null }): TrackKind => (p.is_overlay ? 'voice' : p.is_jingle ? 'jingle' : 'music');
+/** Filtre de la bibliothèque (paramètre « filtre ») vers une nature. */
+export const KIND_FILTER: Record<string, TrackKind> = { musique: 'music', jingles: 'jingle', voix: 'voice' };
 
 export interface Ambience {
   id: string;
@@ -81,7 +90,7 @@ export interface DaypartRow {
 }
 
 const TRACK_COLS =
-  'id,storage_path,location,file_name,title,artist,album,genre,isrc,year,duration_sec,integrated_lufs,loudness_range_lu,peak_dbfs,cue_in,cue_out,cross_start,fade_in,fade_out,manual_cues,warnings,enabled,created_at';
+  'id,storage_path,location,file_name,title,artist,album,genre,isrc,year,duration_sec,integrated_lufs,loudness_range_lu,peak_dbfs,cue_in,cue_out,cross_start,fade_in,fade_out,manual_cues,warnings,enabled,created_at,kind';
 const num = <T extends object>(r: T): T => {
   const o = { ...r } as Record<string, unknown>;
   for (const k of ['duration_sec', 'integrated_lufs', 'loudness_range_lu', 'peak_dbfs', 'cue_in', 'cue_out', 'cross_start', 'fade_in', 'fade_out', 'crossfade_sec', 'target_lufs'])
@@ -95,7 +104,7 @@ const searchValue = (q: string) => q.replace(/["\\%*]/g, '').trim().slice(0, 100
 export const PAGE_SIZE = 200;
 
 /** Une page de la bibliothèque (recherche titre, artiste, album ; « à vérifier »). */
-export async function listTracks(opts: { q?: string; warningsOnly?: boolean; page?: number; size?: number } = {}): Promise<{ rows: Track[]; total: number }> {
+export async function listTracks(opts: { q?: string; warningsOnly?: boolean; kind?: TrackKind; page?: number; size?: number } = {}): Promise<{ rows: Track[]; total: number }> {
   if (!isConfigured) return { rows: [], total: 0 };
   const size = opts.size ?? PAGE_SIZE;
   const page = Math.max(0, opts.page ?? 0);
@@ -104,6 +113,7 @@ export async function listTracks(opts: { q?: string; warningsOnly?: boolean; pag
   const s = searchValue(opts.q ?? '');
   if (s) q = q.or(`title.ilike."%${s}%",artist.ilike."%${s}%",album.ilike."%${s}%"`);
   if (opts.warningsOnly) q = q.neq('warnings', '{}');
+  if (opts.kind) q = q.eq('kind', opts.kind);
   const { data, error, count } = await q.range(page * size, page * size + size - 1);
   if (error) throw error;
   return { rows: (data ?? []).map((t) => num({ ...t, waveform: [] })) as Track[], total: count ?? 0 };
@@ -119,16 +129,20 @@ export async function getTracksByIds(ids: string[]): Promise<Track[]> {
 }
 
 /** Chiffres de toute la bibliothèque, quelle que soit la page affichée. */
-export async function libraryStats(): Promise<{ count: number; usefulSec: number; toCheck: number }> {
-  if (!isConfigured) return { count: 0, usefulSec: 0, toCheck: 0 };
+export async function libraryStats(): Promise<{ count: number; usefulSec: number; toCheck: number; byKind: Record<TrackKind, number> }> {
+  const byKind: Record<TrackKind, number> = { music: 0, jingle: 0, voice: 0 };
+  if (!isConfigured) return { count: 0, usefulSec: 0, toCheck: 0, byKind };
   const sb = await supabaseServer();
-  const rows = await allRows<{ cue_in: number; cue_out: number; warnings: string[] }>((from, to) =>
-    sb.from('tracks').select('cue_in,cue_out,warnings').order('id').range(from, to)
+  const rows = await allRows<{ cue_in: number; cue_out: number; warnings: string[]; kind: TrackKind }>((from, to) =>
+    sb.from('tracks').select('cue_in,cue_out,warnings,kind').order('id').range(from, to)
   );
+  for (const r of rows) byKind[r.kind ?? 'music'] += 1;
   return {
     count: rows.length,
-    usefulSec: rows.reduce((a, r) => a + Number(r.cue_out) - Number(r.cue_in), 0),
-    toCheck: rows.filter((r) => r.warnings?.length).length
+    // Durée de musique seulement : jingles et voix ne font pas une programmation.
+    usefulSec: rows.filter((r) => (r.kind ?? 'music') === 'music').reduce((a, r) => a + Number(r.cue_out) - Number(r.cue_in), 0),
+    toCheck: rows.filter((r) => r.warnings?.length).length,
+    byKind
   };
 }
 
