@@ -35,7 +35,8 @@ const groups: { title: string; items: { href: string; label: string; badge?: boo
     title: 'Réseau',
     items: [
       { href: '/regie/messages', label: 'Messages boutiques', badge: true },
-      { href: '/regie/supervision', label: 'Supervision' }
+      { href: '/regie/supervision', label: 'Supervision' },
+      { href: '/regie/equipe', label: 'Équipe' }
     ]
   }
 ];
