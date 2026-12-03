@@ -5,8 +5,8 @@ import { createOrg, renameOrg } from '../enseignes-actions';
 
 export const metadata = { title: 'Enseignes' };
 
-export default async function Enseignes({ searchParams }: { searchParams: Promise<{ cree?: string; renomme?: string; erreur?: string }> }) {
-  const { cree, renomme, erreur } = await searchParams;
+export default async function Enseignes({ searchParams }: { searchParams: Promise<{ cree?: string; renomme?: string; erreur?: string; supprime?: string }> }) {
+  const { cree, renomme, erreur, supprime } = await searchParams;
   const { orgs, org, isPlatformAdmin } = await getSession();
   if (!isPlatformAdmin) return <div className="card empty">Réservé à la régie.</div>;
 
@@ -28,6 +28,7 @@ export default async function Enseignes({ searchParams }: { searchParams: Promis
           <p className="lead">Chaque enseigne a sa radio, sa musique, ses boutiques et ses spots. Elles ne voient jamais les données des autres.</p>
         </div>
         {renomme && <span className="tag" role="status">Nom enregistré</span>}
+        {supprime && <span className="tag" role="status">« {supprime} » supprimée</span>}
       </div>
 
       {cree && (
@@ -74,7 +75,7 @@ export default async function Enseignes({ searchParams }: { searchParams: Promis
         ) : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Enseigne</th><th>Boutiques</th><th>Flux</th><th>Nom</th></tr></thead>
+              <thead><tr><th>Enseigne</th><th>Boutiques</th><th>Flux</th><th>Gérer</th></tr></thead>
               <tbody>
                 {orgs.map((o) => (
                   <tr key={o.id}>
@@ -92,6 +93,9 @@ export default async function Enseignes({ searchParams }: { searchParams: Promis
                         <input type="hidden" name="org_id" value={o.id} />
                         <input className="input" name="name" defaultValue={o.name} required minLength={2} maxLength={80} aria-label={`Nouveau nom pour ${o.name}`} style={{ minWidth: 140 }} />
                         <button className="btn btn-secondary btn-small" type="submit">Renommer</button>
+                        <Link className="btn btn-secondary btn-small" href={`/regie/enseignes/${o.id}/supprimer`} style={{ color: 'var(--danger)' }} aria-label={`Supprimer ${o.name}`}>
+                          Supprimer…
+                        </Link>
                       </form>
                     </td>
                   </tr>

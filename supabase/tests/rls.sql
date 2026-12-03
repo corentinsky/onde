@@ -270,3 +270,15 @@ do $$ begin
   end;
 end $$;
 reset role;
+
+-- Suppression d’une enseigne (page Enseignes, après les garde-fous) : tout ce qui lui appartient part avec elle.
+reset role;
+delete from public.spots where org_id = 'a0000000-0000-4000-8000-000000000002';
+delete from public.playlists where org_id = 'a0000000-0000-4000-8000-000000000002';
+delete from public.streams where org_id = 'a0000000-0000-4000-8000-000000000002';
+delete from public.organizations where id = 'a0000000-0000-4000-8000-000000000002';
+select pg_temp.check((select count(*) from public.stores where org_id = 'a0000000-0000-4000-8000-000000000002') = 0, 'supprimer une enseigne efface ses boutiques');
+select pg_temp.check((select count(*) from public.spots where org_id = 'a0000000-0000-4000-8000-000000000002') = 0, 'supprimer une enseigne efface ses spots');
+select pg_temp.check((select count(*) from public.organizations) = 2, 'les autres enseignes restent');
+insert into public.audit_log (org_id, action, target_type, target_id, data) values (null, 'delete', 'organizations', 'a0000000-0000-4000-8000-000000000002', '{"name":"Atelier Verne"}');
+select pg_temp.check((select count(*) from public.audit_log where target_type = 'organizations' and action = 'delete') = 1, 'la suppression reste au journal');
